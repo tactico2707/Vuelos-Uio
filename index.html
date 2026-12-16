@@ -308,9 +308,11 @@ render();
   panel.style.cssText = "margin:18px auto;padding:18px;background:white;border:1px solid #dce5ec;border-radius:15px;max-width:1050px";
 
   panel.innerHTML = `
-    <h2>✈️ Llegadas automáticas UIO</h2>
+    <h2>✈️ Llegadas automáticas UIO · Ventana 18:00–02:00</h2>
     <p id="estadoLlegadasUIO">Consultando vuelos...</p>
     <button id="actualizarLlegadasUIO" type="button">Actualizar vuelos</button>
+    <h3>📈 Franjas con más llegadas (bloques de 30 min)</h3>
+    <div id="picosUIO">Calculando...</div>
     <h3>🇪🇨 Vuelos nacionales</h3>
     <div id="nacionalesUIO">Cargando...</div>
     <h3>🌎 Vuelos internacionales</h3>
@@ -331,26 +333,58 @@ render();
     })[c]);
   }
 
+  // Ventana operativa: desde las 18:00 hasta las 02:00 del día siguiente.
+  const INICIO_VENTANA = 18 * 60;
+  const FIN_VENTANA = 2 * 60;
+
   function obtenerDatosVuelo(v) {
     const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
     const horario = v.movement?.scheduledTime || v.movimiento?.horaProgramada ||
                     v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
-    const valorHora = horario.local || v.hora || horario.utc || "";
-    const coincidencia = String(valorHora).match(/(?:T|\s)(\d{2}:\d{2})/) ||
-                         String(valorHora).match(/^(\d{2}:\d{2})/);
-    const horaVisible = coincidencia ? coincidencia[1] : "--";
+    const valorHora = horario.local || horario.estimatedLocal ||
+                      horario.scheduledLocal || v.hora || horario.utc || "";
+    const coincidencia = String(valorHora).match(/(?:T|\s)(\d{2}):(\d{2})/) ||
+                         String(valorHora).match(/^(\d{2}):(\d{2})/);
+    const horaVisible = coincidencia ? `${coincidencia[1]}:${coincidencia[2]}` : "--";
+    const minutos = coincidencia ? Number(coincidencia[1]) * 60 + Number(coincidencia[2]) : null;
     const aerolinea = v.aerolinea || v.airline || {};
     const aeronave = v.aeronave || v.aircraft || {};
     const numero = v.numero || v.number || v.flight?.number || "--";
     const estado = v.estado || v.status || "--";
-    return { aeropuerto, horaVisible, aerolinea, aeronave, numero, estado };
+    const pais = aeropuerto.countryCode || aeropuerto.codigoPais ||
+                 aeropuerto["código de país"] || "";
+    const modelo = aeronave.modelo || aeronave.model || aeronave.name || "";
+    return { aeropuerto, horaVisible, minutos, aerolinea, aeronave, numero, estado, pais, modelo };
   }
 
-  function mostrar(vuelos, destino) {
-    const contenedor = document.getElementById(destino);
+  // Rangos típicos de asientos por familia/modelo. No representan la ocupación real.
+  function estimarPasajeros(modelo) {
+    const m = String(modelo || "").toUpperCase().replace(/\s+/g, " ");
+    const catalogo = [
+      [/A350[- ]?900|A350[- ]?1000/, 300, 380],
+      [/A330[- ]?(200|300|800|900)?/, 240, 310],
+      [/A321|B757|757[- ]?200/, 180, 240],
+      [/A320|B737[- ]?(800|8|MAX 8)|737[- ]?800/, 150, 190],
+      [/A319|B737[- ]?700|737[- ]?700/, 120, 155],
+      [/B767|767[- ]?(300|400)/, 200, 270],
+      [/B787|787[- ]?(8|9|10)/, 240, 340],
+      [/B777|777[- ]?(200|300)/, 300, 400],
+      [/B737[- ]?900|737[- ]?900/, 170, 215],
+      [/ATR ?72|ATR72/, 60, 78],
+      [/E190|E195|EMBRAER 190|EMBRAER 195/, 95, 135]
+    ];
+    const encontrado = catalogo.find(([patron]) => patron.test(m));
+    if (!encontrado) return "Sin referencia";
+    // Banda orientativa equivalente al 75–90% de la capacidad típica.
+    const minimo = Math.round(encontrado[1] * 0.75);
+    const maximo = Math.round(encontrado[2] * 0.90);
+    return `${minimo}–${maximo}`;
+  }
 
+  function mostrar(vuelos, destino, internacional=false) {
+    const contenedor = document.getElementById(destino);
     if (!vuelos.length) {
-      contenedor.textContent = "No hay vuelos de pasajeros disponibles en esta consulta.";
+      contenedor.innerHTML = '<div class="empty">No hay llegadas de pasajeros en esta ventana.</div>';
       return;
     }
 
@@ -360,25 +394,53 @@ render();
         <thead>
           <tr>
             <th>Hora local</th><th>Vuelo</th><th>Aerolínea</th>
-            <th>Origen</th><th>Aeronave</th><th>Estado</th>
+            <th>Origen</th><th>Aeronave</th><th>Pasajeros estimados*</th><th>Estado</th>
           </tr>
         </thead>
         <tbody>
           ${vuelos.map(v => {
             const d = obtenerDatosVuelo(v);
-            return `<tr>
-              <td>${escapar(d.horaVisible)}</td>
-              <td>${escapar(d.numero)}</td>
+            const fondo = internacional ? "background:#fff8e8" : "";
+            const clase = internacional ? "🌎 " : "";
+            return `<tr style="${fondo}">
+              <td><strong>${escapar(d.horaVisible)}</strong></td>
+              <td><strong>${clase}${escapar(d.numero)}</strong></td>
               <td>${escapar(d.aerolinea.nombre || d.aerolinea.name || "--")}</td>
               <td>${escapar(d.aeropuerto.nombre || d.aeropuerto.name || d.aeropuerto.iata || "--")}</td>
-              <td>${escapar(d.aeronave.modelo || d.aeronave.model || "--")}</td>
+              <td>${escapar(d.modelo || "--")}</td>
+              <td><strong>${escapar(estimarPasajeros(d.modelo))}</strong></td>
               <td>${escapar(d.estado)}</td>
             </tr>`;
           }).join("")}
         </tbody>
       </table>
       </div>
+      <p class="note">*Estimación orientativa calculada como 75–90% de la capacidad típica del modelo. No son datos de ocupación real.</p>
     `;
+  }
+
+  function mostrarPicos(vuelos) {
+    const contenedor = document.getElementById("picosUIO");
+    const grupos = new Map();
+    vuelos.forEach(v => {
+      const d = obtenerDatosVuelo(v);
+      if (d.minutos === null) return;
+      const inicio = Math.floor(d.minutos / 30) * 30;
+      grupos.set(inicio, (grupos.get(inicio) || 0) + 1);
+    });
+    const ordenados = [...grupos.entries()].sort((a,b) => b[1]-a[1]).slice(0,4);
+    if (!ordenados.length) {
+      contenedor.textContent = "No hay horarios suficientes para calcular franjas de mayor llegada.";
+      return;
+    }
+    contenedor.innerHTML = ordenados.map(([minutos,cantidad]) => {
+      const h = String(Math.floor(minutos/60)).padStart(2,"0");
+      const m = String(minutos%60).padStart(2,"0");
+      const fin = (minutos+30) % (24*60);
+      const hf = String(Math.floor(fin/60)).padStart(2,"0");
+      const mf = String(fin%60).padStart(2,"0");
+      return `<span style="display:inline-block;margin:4px 6px 4px 0;padding:8px 11px;border-radius:9px;background:#eaf1f6;font-weight:700">${h}:${m}–${hf}:${mf} · ${cantidad} vuelo(s)</span>`;
+    }).join("");
   }
 
   async function consultar() {
@@ -396,48 +458,38 @@ render();
       const llegadasRecibidas = datos.llegadas || datos.arrivals || [];
 
       // Solo vuelos que la API identifica expresamente como NO cargueros.
-      // Los registros sin isCargo confirmado también se excluyen para evitar carga.
-      const llegadas = llegadasRecibidas.filter(v =>
+      // Los registros sin clasificación explícita se excluyen.
+      const pasajeros = llegadasRecibidas.filter(v =>
         v.isCargo === false || v.isCargo === "false"
       );
+
+      const dentroVentana = pasajeros.filter(v => {
+        const minutos = obtenerDatosVuelo(v).minutos;
+        if (minutos === null) return false;
+        return minutos >= INICIO_VENTANA || minutos < FIN_VENTANA;
+      });
 
       const nacionales = [];
       const internacionales = [];
 
-      llegadas.forEach(v => {
-        const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
-        const pais = aeropuerto.countryCode || aeropuerto.codigoPais ||
-                     aeropuerto["código de país"] || "";
-        if (String(pais).toUpperCase() === "EC") nacionales.push(v);
-        else internacionales.push(v);
+      dentroVentana.forEach(v => {
+        const pais = String(obtenerDatosVuelo(v).pais || "").toUpperCase();
+        if (pais === "EC") nacionales.push(v);
+        else if (pais) internacionales.push(v);
       });
 
-      // La hora correcta de AeroDataBox está en movement.scheduledTime.local.
-      const obtenerMinutosHoraLocal = v => {
-        const horario = v.movement?.scheduledTime ||
-                        v.movimiento?.horaProgramada ||
-                        v.scheduledTime || v.scheduled_time ||
-                        v["hora programada"] || {};
-        const valor = horario.local || horario.estimatedLocal ||
-                      horario.scheduledLocal || v.hora || horario.utc || "";
-        const coincidencia = String(valor).match(/(?:T|\s)(\d{2}):(\d{2})/) ||
-                             String(valor).match(/^(\d{2}):(\d{2})/);
-        return coincidencia
-          ? Number(coincidencia[1]) * 60 + Number(coincidencia[2])
-          : 99999;
-      };
-
       const ordenar = (a, b) =>
-        obtenerMinutosHoraLocal(a) - obtenerMinutosHoraLocal(b);
+        obtenerDatosVuelo(a).minutos - obtenerDatosVuelo(b).minutos;
 
       nacionales.sort(ordenar);
       internacionales.sort(ordenar);
 
-      mostrar(nacionales, "nacionalesUIO");
-      mostrar(internacionales, "internacionalesUIO");
+      mostrarPicos(dentroVentana);
+      mostrar(nacionales, "nacionalesUIO", false);
+      mostrar(internacionales, "internacionalesUIO", true);
 
       estado.textContent =
-        `Consulta exitosa: ${llegadas.length} vuelos de pasajeros · ${llegadasRecibidas.length - llegadas.length} registros excluidos (carga/no clasificados) · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
+        `Consulta exitosa: ${dentroVentana.length} vuelos de pasajeros entre 18:00 y 02:00 · ${pasajeros.length - dentroVentana.length} pasajeros fuera de ventana/sin hora · ${llegadasRecibidas.length - pasajeros.length} registros excluidos (carga/no clasificados) · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
 
     } catch (error) {
       estado.textContent = "No se pudieron cargar los vuelos: " + error.message;

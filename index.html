@@ -355,12 +355,14 @@ render();
         <tbody>
           ${vuelos.map(v => {
             const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
-            const horario = v["hora programada"] || v.scheduledTime || {};
+            const horario = v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
+            const horaLocal = horario.local || v.hora || horario.utc || "--";
+            const horaVisible = horaLocal.match(/(?:T|\s)(\d{2}:\d{2})/)?.[1] || horaLocal;
             const aerolinea = v.aerolinea || v.airline || {};
             const aeronave = v.aeronave || v.aircraft || {};
 
             return `<tr>
-              <td>${escapar(horario.local || horario.utc || v.hora || "--")}</td>
+              <td>${escapar(horaVisible)}</td>
               <td>${escapar(v.numero || v.number || "--")}</td>
               <td>${escapar(aerolinea.nombre || aerolinea.name || "--")}</td>
               <td>${escapar(aeropuerto.nombre || aeropuerto.name || aeropuerto.iata || "--")}</td>
@@ -401,10 +403,16 @@ render();
         }
       });
 
-      const ordenar = (a, b) => {
-        const hora = v => (v["hora programada"] || v.scheduledTime || {}).local || "";
-        return hora(a).localeCompare(hora(b));
+      // Usa la hora local que entrega AeroDataBox (Ecuador, UTC-5).
+      // Si no existe, intenta con otros formatos disponibles.
+      const obtenerHoraLocal = v => {
+        const horario = v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
+        const valor = horario.local || v.hora || horario.utc || "";
+        const coincidencia = String(valor).match(/(?:T|\s)(\d{2}):(\d{2})/);
+        return coincidencia ? Number(coincidencia[1]) * 60 + Number(coincidencia[2]) : 99999;
       };
+
+      const ordenar = (a, b) => obtenerHoraLocal(a) - obtenerHoraLocal(b);
 
       nacionales.sort(ordenar);
       internacionales.sort(ordenar);

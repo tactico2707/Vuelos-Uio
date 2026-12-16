@@ -336,8 +336,8 @@ render();
     const horario = v.movement?.scheduledTime || v.movimiento?.horaProgramada ||
                     v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
     const valorHora = horario.local || v.hora || horario.utc || "";
-    const coincidencia = String(valorHora).match(/(?:T|\\s)(\\d{2}:\\d{2})/) ||
-                         String(valorHora).match(/^(\\d{2}:\\d{2})/);
+    const coincidencia = String(valorHora).match(/(?:T|\s)(\d{2}:\d{2})/) ||
+                         String(valorHora).match(/^(\d{2}:\d{2})/);
     const horaVisible = coincidencia ? coincidencia[1] : "--";
     const aerolinea = v.aerolinea || v.airline || {};
     const aeronave = v.aeronave || v.aircraft || {};
@@ -418,9 +418,10 @@ render();
                         v.movimiento?.horaProgramada ||
                         v.scheduledTime || v.scheduled_time ||
                         v["hora programada"] || {};
-        const valor = horario.local || v.hora || horario.utc || "";
-        const coincidencia = String(valor).match(/(?:T|\\s)(\\d{2}):(\\d{2})/) ||
-                             String(valor).match(/^(\\d{2}):(\\d{2})/);
+        const valor = horario.local || horario.estimatedLocal ||
+                      horario.scheduledLocal || v.hora || horario.utc || "";
+        const coincidencia = String(valor).match(/(?:T|\s)(\d{2}):(\d{2})/) ||
+                             String(valor).match(/^(\d{2}):(\d{2})/);
         return coincidencia
           ? Number(coincidencia[1]) * 60 + Number(coincidencia[2])
           : 99999;

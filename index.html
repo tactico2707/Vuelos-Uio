@@ -297,5 +297,134 @@ $("refreshLive").addEventListener("click",()=>{const frame=$("liveBoard");frame.
 db.auth.onAuthStateChange((_event,session)=>{currentUser=session?.user||null;updateAuthUI();if(currentUser) setTimeout(loadCloudData,0);else {cloudObs=[];cloudFlights=[];render();}});
 refreshSession();
 render();
+ 
+// === LLEGADAS AUTOMATICAS AEROPUERTO UIO ===
+(async function iniciarLlegadasUIO() {
+  const API_URL = "https://vuelos-uio-api.tactico2707.workers.dev/";
+
+  const panel = document.createElement("section");
+  panel.id = "llegadasAutomaticasUIO";
+  panel.className = "panel";
+  panel.style.cssText = "margin:18px auto;padding:18px;background:white;border:1px solid #dce5ec;border-radius:15px;max-width:1050px";
+
+  panel.innerHTML = `
+    <h2>✈️ Llegadas automáticas UIO</h2>
+    <p id="estadoLlegadasUIO">Consultando vuelos...</p>
+    <button id="actualizarLlegadasUIO" type="button">Actualizar vuelos</button>
+    <h3>🇪🇨 Vuelos nacionales</h3>
+    <div id="nacionalesUIO">Cargando...</div>
+    <h3>🌎 Vuelos internacionales</h3>
+    <div id="internacionalesUIO">Cargando...</div>
+  `;
+
+  const referencia = document.getElementById("liveBoard");
+  if (referencia && referencia.parentNode) {
+    referencia.parentNode.insertBefore(panel, referencia);
+  } else {
+    document.querySelector("main")?.prepend(panel);
+  }
+
+  function escapar(valor) {
+    return String(valor ?? "").replace(/[&<>"']/g, c => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;",
+      '"':"&quot;", "'":"&#39;"
+    })[c]);
+  }
+
+  function mostrar(vuelos, destino) {
+    const contenedor = document.getElementById(destino);
+
+    if (!vuelos.length) {
+      contenedor.textContent = "No hay vuelos disponibles en esta consulta.";
+      return;
+    }
+
+    contenedor.innerHTML = `
+      <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse">
+        <thead>
+          <tr>
+            <th>Hora local</th>
+            <th>Vuelo</th>
+            <th>Aerolínea</th>
+            <th>Origen</th>
+            <th>Aeronave</th>
+            <th>Estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${vuelos.map(v => {
+            const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
+            const horario = v["hora programada"] || v.scheduledTime || {};
+            const aerolinea = v.aerolinea || v.airline || {};
+            const aeronave = v.aeronave || v.aircraft || {};
+
+            return `<tr>
+              <td>${escapar(horario.local || horario.utc || v.hora || "--")}</td>
+              <td>${escapar(v.numero || v.number || "--")}</td>
+              <td>${escapar(aerolinea.nombre || aerolinea.name || "--")}</td>
+              <td>${escapar(aeropuerto.nombre || aeropuerto.name || aeropuerto.iata || "--")}</td>
+              <td>${escapar(aeronave.modelo || aeronave.model || "--")}</td>
+              <td>${escapar(v.estado || v.status || "--")}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+      </div>
+    `;
+  }
+
+  async function consultar() {
+    const estado = document.getElementById("estadoLlegadasUIO");
+    estado.textContent = "Actualizando vuelos...";
+
+    try {
+      const respuesta = await fetch(API_URL, { cache: "no-store" });
+      const datos = await respuesta.json();
+
+      if (!respuesta.ok || datos.ok === false || datos.error) {
+        throw new Error(datos.error || "Error consultando la API");
+      }
+
+      const llegadas = datos.llegadas || datos.arrivals || [];
+      const nacionales = [];
+      const internacionales = [];
+
+      llegadas.forEach(v => {
+        const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
+        const pais = aeropuerto.countryCode || aeropuerto.codigoPais || "";
+
+        if (pais.toUpperCase() === "EC") {
+          nacionales.push(v);
+        } else {
+          internacionales.push(v);
+        }
+      });
+
+      const ordenar = (a, b) => {
+        const hora = v => (v["hora programada"] || v.scheduledTime || {}).local || "";
+        return hora(a).localeCompare(hora(b));
+      };
+
+      nacionales.sort(ordenar);
+      internacionales.sort(ordenar);
+
+      mostrar(nacionales, "nacionalesUIO");
+      mostrar(internacionales, "internacionalesUIO");
+
+      estado.textContent = `Consulta exitosa: ${llegadas.length} llegadas · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
+
+    } catch (error) {
+      estado.textContent = "No se pudieron cargar los vuelos: " + error.message;
+    }
+  }
+
+  document.getElementById("actualizarLlegadasUIO")
+    .addEventListener("click", consultar);
+
+  await consultar();
+  setInterval(consultar, 5 * 60 * 1000);
+})();
+
 </script>
 </body></html>

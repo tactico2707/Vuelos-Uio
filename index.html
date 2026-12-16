@@ -36,7 +36,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
 <header><div class="wrap">
 <div class="eyebrow">Aeropuerto Internacional Mariscal Sucre · Quito</div>
 <h1>✈️ Vuelos UIO – Control Uber</h1>
-<p>Panel de seguimiento diario · Llegadas de 18:00 a 02:00 · Hora local de Ecuador</p>
+<p>Panel de seguimiento diario · Llegadas de 18:00 a 06:00 · Hora local de Ecuador</p>
 </div></header>
 <main>
 <section class="panel" id="authPanel">
@@ -62,7 +62,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
 <div class="grid">
  <div class="metric"><small>Observaciones de fila</small><strong id="countObs">3</strong></div>
  <div class="metric"><small>Hora actual (Quito)</small><strong id="lastTime">--:--:--</strong></div>
- <div class="metric"><small>Ventana de control</small><strong>18–02 h</strong></div>
+ <div class="metric"><small>Ventana de control</small><strong>18–06 h</strong></div>
  <div class="metric"><small>Solicitudes recibidas</small><strong id="requests">0</strong></div>
 </div>
 
@@ -91,7 +91,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
 <iframe id="liveBoard" title="Pizarra externa de llegadas UIO" src="https://airport.flights/airport/uio/arrivals" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:680px;border:0;background:white"></iframe>
 </div>
 <p class="note">Si el proveedor bloquea la visualización dentro de otra página, el recuadro puede quedar vacío. En ese caso usa «Abrir pizarra en vivo»: se abre directamente el sitio del proveedor en otra pestaña. El proveedor controla la actualización y disponibilidad.</p>
-<div class="note"><strong>Ventana de trabajo:</strong> filtra visualmente las llegadas entre las 18:00 y las 02:00, hora local de Quito. Revisa vuelos compartidos para no contar dos veces el mismo avión. Los datos de pasajeros reales no suelen ser públicos; conserva nuestros rangos como estimaciones separadas.</div>
+<div class="note"><strong>Ventana de trabajo:</strong> filtra visualmente las llegadas entre las 18:00 y las 06:00, hora local de Quito. Revisa vuelos compartidos para no contar dos veces el mismo avión. Los datos de pasajeros reales no suelen ser públicos; conserva nuestros rangos como estimaciones separadas.</div>
 </section>
 
 <section class="panel">
@@ -154,7 +154,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
 <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Indicador</th><th>Resultado</th></tr></thead><tbody>
 <tr><td>Tiempo medio hasta asignación</td><td id="avgWait">—</td></tr>
 <tr><td>Viajes completados</td><td id="sumTrips">0</td></tr>
-<tr><td>Vuelos en la ventana 18:00–02:00</td><td id="sumFlights">0</td></tr>
+<tr><td>Vuelos en la ventana 18:00–06:00</td><td id="sumFlights">0</td></tr>
 </tbody></table></div>
 <h3>🕒 Comparación por bloques de 30 minutos</h3>
 <div class="scroll"><table id="demandTable"><thead><tr><th>Franja</th><th>Vuelos</th><th>Pasajeros estimados*</th><th>Solicitudes Uber</th><th>Aceptadas</th><th>Viajes</th><th>Ingresos</th></tr></thead><tbody><tr><td colspan="7" class="empty">Agrega registros de actividad Uber para comenzar.</td></tr></tbody></table></div>
@@ -279,7 +279,7 @@ function demandMeta(o){
 function timeBucket(date,time){
  const a=String(time||"").split(":").map(Number);
  if(a.length<2||!Number.isFinite(a[0])||!Number.isFinite(a[1]))return null;
- const mins=a[0]*60+a[1];if(!(mins>=1080||mins<120))return null;
+ const mins=a[0]*60+a[1];if(!(mins>=1080||mins<360))return null;
  const start=Math.floor(mins/30)*30;return {key:date+"_"+start,date,start};
 }
 function bucketLabel(mins){const end=(mins+30)%1440,fmt=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");return fmt(mins)+"–"+fmt(end);}
@@ -357,7 +357,7 @@ setInterval(actualizarHoraLocal,1000);
   panel.style.cssText = "margin:18px auto;padding:18px;background:white;border:1px solid #dce5ec;border-radius:15px;max-width:1050px";
 
   panel.innerHTML = `
-    <h2>✈️ Llegadas automáticas UIO · Ventana 18:00–02:00</h2>
+    <h2>✈️ Llegadas automáticas UIO · Ventana 18:00–06:00</h2>
     <p id="estadoLlegadasUIO">Consultando vuelos...</p>
     <button id="actualizarLlegadasUIO" type="button">Actualizar vuelos</button>
     <h3>📈 Franjas con más llegadas (bloques de 30 min)</h3>
@@ -382,16 +382,27 @@ setInterval(actualizarHoraLocal,1000);
     })[c]);
   }
 
-  // Ventana operativa: desde las 18:00 hasta las 02:00 del día siguiente.
+  // Ventana operativa: desde las 18:00 hasta las 06:00 del día siguiente.
   const INICIO_VENTANA = 18 * 60;
-  const FIN_VENTANA = 2 * 60;
+  const FIN_VENTANA = 6 * 60;
 
   function obtenerDatosVuelo(v) {
-    const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
-    const horario = v.movement?.scheduledTime || v.movimiento?.horaProgramada ||
-                    v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
-    const valorHora = horario.local || horario.estimatedLocal ||
-                      horario.scheduledLocal || v.hora || horario.utc || "";
+    // Compatibilidad con la respuesta AeroDataBox y con formatos anteriores.
+    // En AeroDataBox la llegada está en arrival.scheduledTime y el origen en departure.airport.
+    const aeropuerto = v.departure?.airport ||
+                       v.movimiento?.aeropuerto ||
+                       v.movement?.airport ||
+                       v.origin?.airport ||
+                       {};
+    const horario = v.arrival?.revisedTime ||
+                    v.arrival?.scheduledTime ||
+                    v.movement?.scheduledTime ||
+                    v.movimiento?.horaProgramada ||
+                    v.scheduledTime || v.scheduled_time ||
+                    v["hora programada"] || {};
+    const valorHora = (typeof horario === "string" ? horario :
+                      horario.local || horario.estimatedLocal ||
+                      horario.scheduledLocal || horario.utc) || v.hora || "";
     const coincidencia = String(valorHora).match(/(?:T|\s)(\d{2}):(\d{2})/) ||
                          String(valorHora).match(/^(\d{2}):(\d{2})/);
     const horaVisible = coincidencia ? `${coincidencia[1]}:${coincidencia[2]}` : "--";
@@ -434,7 +445,7 @@ setInterval(actualizarHoraLocal,1000);
   function mostrar(vuelos, destino, internacional=false) {
     const contenedor = document.getElementById(destino);
     if (!vuelos.length) {
-      contenedor.innerHTML = '<div class="empty">No hay llegadas de pasajeros en esta ventana.</div>';
+      contenedor.innerHTML = '<div class="empty">No hay llegadas de pasajeros entre las 18:00 y las 06:00.</div>';
       return;
     }
 
@@ -507,7 +518,7 @@ setInterval(actualizarHoraLocal,1000);
     }).join("");
   }
 
-  // Orden operativo: 18:00–23:59 y después 00:00–01:59.
+  // Orden operativo: 18:00–23:59 y después 00:00–05:59.
   function claveOrdenOperativo(v) {
     const minutos = obtenerDatosVuelo(v).minutos;
     if (minutos === null) return Number.MAX_SAFE_INTEGER;
@@ -566,7 +577,7 @@ setInterval(actualizarHoraLocal,1000);
       mostrar(internacionales, "internacionalesUIO", true);
 
       estado.textContent =
-        `Consulta exitosa: ${dentroVentana.length} vuelos de pasajeros entre 18:00 y 02:00 · ${pasajeros.length - dentroVentana.length} vuelos fuera de ventana/sin hora · ${llegadasRecibidas.length - pasajeros.length} registros excluidos (carga/no clasificados) · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
+        `Consulta exitosa: ${dentroVentana.length} vuelos de pasajeros entre 18:00 y 06:00 · ${pasajeros.length - dentroVentana.length} vuelos fuera de ventana/sin hora · ${llegadasRecibidas.length - pasajeros.length} registros excluidos (carga/no clasificados) · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
 
     } catch (error) {
       estado.textContent = "No se pudieron cargar los vuelos: " + error.message;

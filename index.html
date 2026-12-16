@@ -279,7 +279,7 @@ function demandMeta(o){
 function timeBucket(date,time){
  const a=String(time||"").split(":").map(Number);
  if(a.length<2||!Number.isFinite(a[0])||!Number.isFinite(a[1]))return null;
- const mins=a[0]*60+a[1];if(!(mins>=1080||mins<360))return null;
+ const mins=a[0]*60+a[1];if(!(mins>=1080||mins<=360))return null;
  const start=Math.floor(mins/30)*30;return {key:date+"_"+start,date,start};
 }
 function bucketLabel(mins){const end=(mins+30)%1440,fmt=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");return fmt(mins)+"–"+fmt(end);}
@@ -488,19 +488,23 @@ setInterval(actualizarHoraLocal,1000);
       if (d.minutos === null) return;
       const pais = String(d.pais || "").toUpperCase();
       // Solo contar vuelos cuya clasificación nacional/internacional está confirmada.
-      if (pais !== "EC" && !pais) return;
+      if (!pais) return;
       const inicio = Math.floor(d.minutos / 30) * 30;
       if (!grupos.has(inicio)) grupos.set(inicio, { nacional: 0, internacional: 0 });
       const grupo = grupos.get(inicio);
       if (pais === "EC") grupo.nacional++;
       else grupo.internacional++;
     });
+
+    // Mostrar todas las franjas con llegadas, en orden desde las 18:00
+    // y continuando después de medianoche hasta incluir las 06:00.
+    const ordenOperativo = inicio => inicio < INICIO_VENTANA ? inicio + 24 * 60 : inicio;
     const ordenados = [...grupos.entries()]
       .map(([inicio, conteo]) => ({ inicio, ...conteo, total: conteo.nacional + conteo.internacional }))
-      .sort((a, b) => b.total - a.total || a.inicio - b.inicio)
-      .slice(0, 4);
+      .sort((a, b) => ordenOperativo(a.inicio) - ordenOperativo(b.inicio));
+
     if (!ordenados.length) {
-      contenedor.textContent = "No hay horarios suficientes para calcular franjas de mayor llegada.";
+      contenedor.textContent = "No hay llegadas clasificadas entre las 18:00 y las 06:00.";
       return;
     }
     contenedor.innerHTML = ordenados.map(({inicio,nacional,internacional,total}) => {
@@ -518,7 +522,7 @@ setInterval(actualizarHoraLocal,1000);
     }).join("");
   }
 
-  // Orden operativo: 18:00–23:59 y después 00:00–05:59.
+  // Orden operativo: 18:00–23:59 y después 00:00–06:00 inclusive.
   function claveOrdenOperativo(v) {
     const minutos = obtenerDatosVuelo(v).minutos;
     if (minutos === null) return Number.MAX_SAFE_INTEGER;
@@ -548,7 +552,7 @@ setInterval(actualizarHoraLocal,1000);
       const dentroVentana = pasajeros.filter(v => {
         const minutos = obtenerDatosVuelo(v).minutos;
         if (minutos === null) return false;
-        return minutos >= INICIO_VENTANA || minutos < FIN_VENTANA;
+        return minutos >= INICIO_VENTANA || minutos <= FIN_VENTANA;
       });
 
       const fechaLocalUIO = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Guayaquil",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());

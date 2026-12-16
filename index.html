@@ -331,11 +331,26 @@ render();
     })[c]);
   }
 
+  function obtenerDatosVuelo(v) {
+    const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
+    const horario = v.movement?.scheduledTime || v.movimiento?.horaProgramada ||
+                    v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
+    const valorHora = horario.local || v.hora || horario.utc || "";
+    const coincidencia = String(valorHora).match(/(?:T|\\s)(\\d{2}:\\d{2})/) ||
+                         String(valorHora).match(/^(\\d{2}:\\d{2})/);
+    const horaVisible = coincidencia ? coincidencia[1] : "--";
+    const aerolinea = v.aerolinea || v.airline || {};
+    const aeronave = v.aeronave || v.aircraft || {};
+    const numero = v.numero || v.number || v.flight?.number || "--";
+    const estado = v.estado || v.status || "--";
+    return { aeropuerto, horaVisible, aerolinea, aeronave, numero, estado };
+  }
+
   function mostrar(vuelos, destino) {
     const contenedor = document.getElementById(destino);
 
     if (!vuelos.length) {
-      contenedor.textContent = "No hay vuelos disponibles en esta consulta.";
+      contenedor.textContent = "No hay vuelos de pasajeros disponibles en esta consulta.";
       return;
     }
 
@@ -344,30 +359,20 @@ render();
       <table style="width:100%;border-collapse:collapse">
         <thead>
           <tr>
-            <th>Hora local</th>
-            <th>Vuelo</th>
-            <th>Aerolínea</th>
-            <th>Origen</th>
-            <th>Aeronave</th>
-            <th>Estado</th>
+            <th>Hora local</th><th>Vuelo</th><th>Aerolínea</th>
+            <th>Origen</th><th>Aeronave</th><th>Estado</th>
           </tr>
         </thead>
         <tbody>
           ${vuelos.map(v => {
-            const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
-            const horario = v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
-            const horaLocal = horario.local || v.hora || horario.utc || "--";
-            const horaVisible = horaLocal.match(/(?:T|\s)(\d{2}:\d{2})/)?.[1] || horaLocal;
-            const aerolinea = v.aerolinea || v.airline || {};
-            const aeronave = v.aeronave || v.aircraft || {};
-
+            const d = obtenerDatosVuelo(v);
             return `<tr>
-              <td>${escapar(horaVisible)}</td>
-              <td>${escapar(v.numero || v.number || "--")}</td>
-              <td>${escapar(aerolinea.nombre || aerolinea.name || "--")}</td>
-              <td>${escapar(aeropuerto.nombre || aeropuerto.name || aeropuerto.iata || "--")}</td>
-              <td>${escapar(aeronave.modelo || aeronave.model || "--")}</td>
-              <td>${escapar(v.estado || v.status || "--")}</td>
+              <td>${escapar(d.horaVisible)}</td>
+              <td>${escapar(d.numero)}</td>
+              <td>${escapar(d.aerolinea.nombre || d.aerolinea.name || "--")}</td>
+              <td>${escapar(d.aeropuerto.nombre || d.aeropuerto.name || d.aeropuerto.iata || "--")}</td>
+              <td>${escapar(d.aeronave.modelo || d.aeronave.model || "--")}</td>
+              <td>${escapar(d.estado)}</td>
             </tr>`;
           }).join("")}
         </tbody>
@@ -388,31 +393,41 @@ render();
         throw new Error(datos.error || "Error consultando la API");
       }
 
-      const llegadas = datos.llegadas || datos.arrivals || [];
+      const llegadasRecibidas = datos.llegadas || datos.arrivals || [];
+
+      // Solo vuelos que la API identifica expresamente como NO cargueros.
+      // Los registros sin isCargo confirmado también se excluyen para evitar carga.
+      const llegadas = llegadasRecibidas.filter(v =>
+        v.isCargo === false || v.isCargo === "false"
+      );
+
       const nacionales = [];
       const internacionales = [];
 
       llegadas.forEach(v => {
         const aeropuerto = v.movimiento?.aeropuerto || v.movement?.airport || {};
-        const pais = aeropuerto.countryCode || aeropuerto.codigoPais || "";
-
-        if (pais.toUpperCase() === "EC") {
-          nacionales.push(v);
-        } else {
-          internacionales.push(v);
-        }
+        const pais = aeropuerto.countryCode || aeropuerto.codigoPais ||
+                     aeropuerto["código de país"] || "";
+        if (String(pais).toUpperCase() === "EC") nacionales.push(v);
+        else internacionales.push(v);
       });
 
-      // Usa la hora local que entrega AeroDataBox (Ecuador, UTC-5).
-      // Si no existe, intenta con otros formatos disponibles.
-      const obtenerHoraLocal = v => {
-        const horario = v.scheduledTime || v.scheduled_time || v["hora programada"] || {};
+      // La hora correcta de AeroDataBox está en movement.scheduledTime.local.
+      const obtenerMinutosHoraLocal = v => {
+        const horario = v.movement?.scheduledTime ||
+                        v.movimiento?.horaProgramada ||
+                        v.scheduledTime || v.scheduled_time ||
+                        v["hora programada"] || {};
         const valor = horario.local || v.hora || horario.utc || "";
-        const coincidencia = String(valor).match(/(?:T|\s)(\d{2}):(\d{2})/);
-        return coincidencia ? Number(coincidencia[1]) * 60 + Number(coincidencia[2]) : 99999;
+        const coincidencia = String(valor).match(/(?:T|\\s)(\\d{2}):(\\d{2})/) ||
+                             String(valor).match(/^(\\d{2}):(\\d{2})/);
+        return coincidencia
+          ? Number(coincidencia[1]) * 60 + Number(coincidencia[2])
+          : 99999;
       };
 
-      const ordenar = (a, b) => obtenerHoraLocal(a) - obtenerHoraLocal(b);
+      const ordenar = (a, b) =>
+        obtenerMinutosHoraLocal(a) - obtenerMinutosHoraLocal(b);
 
       nacionales.sort(ordenar);
       internacionales.sort(ordenar);
@@ -420,7 +435,8 @@ render();
       mostrar(nacionales, "nacionalesUIO");
       mostrar(internacionales, "internacionalesUIO");
 
-      estado.textContent = `Consulta exitosa: ${llegadas.length} llegadas · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
+      estado.textContent =
+        `Consulta exitosa: ${llegadas.length} vuelos de pasajeros · ${llegadasRecibidas.length - llegadas.length} registros excluidos (carga/no clasificados) · Actualizado: ${new Date().toLocaleTimeString("es-EC")}`;
 
     } catch (error) {
       estado.textContent = "No se pudieron cargar los vuelos: " + error.message;
